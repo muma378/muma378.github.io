@@ -44,7 +44,7 @@ at::Tensor npu_quant_matmul(
     const c10::optional<at::Tensor>& y_scale) {
 ```
 
-这里面左矩阵 x1 通常表示激活，形状是 [M, K]，右矩阵 x2 表示权重，形状是[K, N]。x1 对应的缩放因子是 scale，x2 对应的是 pertoken_scale。这里的 scale/pertoken_scale 根据量化模式而决定shape。CANN 中的[量化模式](https://gitcode.com/cann/ops-math/blob/9.2.0/docs/zh/context/quant_mode_introduction.md)支持：
+这里面左矩阵 x1 通常表示激活，形状是 [M, K]，右矩阵 x2 表示权重，形状是[K, N]。x1 对应的缩放因子是 pertoken_scale，x2 对应的是 scale。这里的 scale/pertoken_scale 根据量化模式而决定shape。CANN 中的[量化模式](https://gitcode.com/cann/ops-math/blob/9.2.0/docs/zh/context/quant_mode_introduction.md)支持：
 - **全量化**：一般是指对左、右矩阵均进行量化的模式，包括
     - pertensor-perchannel量化模式（简称T-C量化模式）
     - pertoken-perchannel量化模式（简称K-C量化模式）
@@ -72,6 +72,8 @@ K=32 时只使用最后一轴的第一个位置，K=64 时两个都用。
 > （因）尾维 2 来自昇腾 950 的 Cube MX 矩阵乘约束。 底层 MmadMx 要求传入的 K 是 64 的倍数，而 MXFP8 沿 K 每 32 个元素共享一个 E8M0 scale。所以每段 64 个 K 元素固定对应 64 / 32 = 2 个 scale。[Ascend C MmadMx 文档](https://asc.gitcode.com/api/SIMD-API/basic_api/cube_compute_ISASI/mmad_compute/MmadMx.html) 
 
 > （果）这个 2 也体现在 **Cube 读取 scale** 的布局里。左矩阵的 scale 在 L0A_MX 中按 16 × 2 的小块存储，16 是 M 方向的行数。右矩阵的 scale 在 L0B_MX 中按 2 × 16 存储，16 是 N 方向的列数。两边的 2 都是 沿 K 相邻的两个 scale。CANN 的 ND 接口把这两个 scale 放到最后一维，于是左侧是 [M, ceil(K/64), 2]，右侧是 [ceil(K/64), N, 2]。
+
+
 ![[Pasted image 20261211174310.png]]
 
 
@@ -158,6 +160,7 @@ K=32 时只使用最后一轴的第一个位置，K=64 时两个都用。
 | ScaleA       | `[M, K/32]` | **ZZ**    | **ZZ**  | 16×2        |
 | ScaleB       | `[K/32, N]` | **NN**    | **NN**  | 2×16        |
 | Output C     | `[M, N]`    | —         | NZ      | 16×16       |
+
 这里稍微有点反直觉的是，ScaleA/ScaleB 应该和对应的 A/B 矩阵采用相同的布局才是最合理的——即每读取2个矩阵A的tile，对应1个ScaleA的tile正好完成缩放。但实际上950DT没有这么设计，没有说明原因。猜测的原因可能是：
 1. 首先，Scale 和 主矩阵 使用了不同的读取指令，一个是 `asc_copy_l12l0a` 一个是 `asc_copy_l12l0a_mx`，很可能对应不同的读取路径。这也意味着，如果 Scale 能够提前读取、暂存和分发，那么 **Scale 的物理读取顺序就不需要与 A 的物理读取顺序完全一致，只需要在计算时正确匹配。**
 2. 由于Scale只有主矩阵数据量的 1/32，这么小的数据量很可能没有必要优化为主矩阵的流式读取方式；
@@ -204,7 +207,7 @@ $scale.shape = [4, 64]$
 
 $scale.shape = [2, 64, 2]$
 
-即 [K/64, N, 2]。这种布局导致**同一组 Token 或输出通道在 K 方向上所需的多个 Scale 分形不是连续存储的。** 例如对于每个输出特征/通道N，应该对应4个缩放因子 scale factor，2个分形，但是第1个和第2个分形之间的步长是64。而 ScaleNZ 采用了更贴近L1存储的布局—— $[ceil(N/16), ceil(K/64), 16, 2]$ ，带入上述值：
+即 [K/64, N, 2]。这种布局导致实际搬运的时候会产生很多麻烦，因为每个分形是按照 [16, 2] 组织的，对应的正好是主矩阵的两个 [32, 16] 的tile，如果主矩阵是沿K轴搬运，那么对应的scale就要跨越4个tile，去搬运当前固定N轴上的下一个K轴上的tile。 而 ScaleNZ 采用了更贴近L1存储的布局—— $[ceil(N/16), ceil(K/64), 16, 2]$ ，带入上述值：
 
 ```
 scale.logical_shape  = [2, 64, 2]

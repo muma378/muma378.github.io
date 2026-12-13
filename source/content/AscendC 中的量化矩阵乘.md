@@ -54,7 +54,7 @@ at::Tensor npu_quant_matmul(
 - **伪量化**：一般是指对权重矩阵（weight）进行量化的模式，包括perchannel量化模式（简称C量化模式）。
 - **MX量化（Microscaling Formats）**：指由开放计算项目（OCP）制定的低精度数据表示方式。属于pergroup量化模式，表示量化参数类型为FLOAT8_E8M0且gourp size为32的特例情况。
 以 pergroup量化 举例：
-![[Pasted image 20261211172325.png]]
+![](images/ascendc/per-group-quantization.png)
 
 ## MX量化
 
@@ -74,7 +74,7 @@ K=32 时只使用最后一轴的第一个位置，K=64 时两个都用。
 > （果）这个 2 也体现在 **Cube 读取 scale** 的布局里。左矩阵的 scale 在 L0A_MX 中按 16 × 2 的小块存储，16 是 M 方向的行数。右矩阵的 scale 在 L0B_MX 中按 2 × 16 存储，16 是 N 方向的列数。两边的 2 都是 沿 K 相邻的两个 scale。CANN 的 ND 接口把这两个 scale 放到最后一维，于是左侧是 [M, ceil(K/64), 2]，右侧是 [ceil(K/64), N, 2]。
 
 
-![[Pasted image 20261211174310.png]]
+![](images/ascendc/mx-scale-layout.png)
 
 
 即使是同一种量化方式，底层的数据布局也会差别。

@@ -29,13 +29,13 @@ data parallelism 主要是用于训练时，权重在多个设备间拷贝，通
 
 最大的问题是下一个设备等待上一个计算的结果 (activations, gradients) 的时候会空闲，被称为“气泡”。Microbatcing （图c）可以减小但不能消除气泡。
 
-![[Pasted image 20250628120154.png]]
+![](images/llm-inference/pipeline-parallelism.png)
 
 ## 张量并行
 
 Tensor parallelism involves sharding (horizontally) individual layers of the model into smaller, independent blocks of computation that can be executed on different devices. Attention blocks and multi-layer perceptron (MLP) layers are major components of transformers that can take advantage of tensor parallelism.
 
-![[Pasted image 20250628120554.png]]
+![](images/llm-inference/tensor-parallelism.png)
 
 可以看到 MLP 和 self-attention 天生就很适合并行，但是像 LayerNorm 和 Dropout 函数导致需要在不同设备间**复制**（聚合不同block计算的结果），这导致内存要求更高。
 ## 序列并行
@@ -55,18 +55,18 @@ https://arxiv.org/abs/1911.02150
 
 MQA 和 MHA 的折中版， by projecting key and values to a few groups of query heads。Models originally trained with MHA, can be “uptrained” with GQA。
 
-![[Pasted image 20250629092617.png]]
+![](images/llm-inference/grouped-query-attention.png)
 
 ## Multi head Latent Attention
 
-![[Pasted image 20250717103007.png]]
+![](images/llm-inference/multi-head-latent-attention.png)
 
 # 基于 KV Cache 管理的优化
 
 ## Flash Attention
 
 
-![[Pasted image 20250716125252.png]]
+![](images/llm-inference/flash-attention.png)
 from: https://huggingface.co/docs/text-generation-inference/conceptual/flash_attention
 ## Paged Attention
 
@@ -76,7 +76,7 @@ from: https://huggingface.co/docs/text-generation-inference/conceptual/flash_att
 
 使用树（radix）来维护 kv cache，使用LRU的策略来决定移除哪些cache。
 
-![[Pasted image 20250716133210.png]]
+![](images/llm-inference/radix-attention.png)
 Figure 4. Examples of RadixAttention operations with an LRU eviction policy, illustrated across nine steps.
 
 可以结合 Paged Attention 和 Continous Batching 来使用。
@@ -112,7 +112,7 @@ Figure 4. Examples of RadixAttention operations with an LRU eviction policy, ill
 |2. 借权重范围|用 weight 的量化范围套用在 activation 上|简单，不需要额外数据跑模型|有些推理引擎的静态量化|
 
 
-![[Pasted image 20250629150220.png]]
+![](images/llm-inference/quantization.png)
 
 ## 稀疏矩阵 
 
@@ -120,7 +120,7 @@ GPUs in particular have hardware acceleration for a certain kind of _structured
 
 ## 蒸馏
 
-![[Pasted image 20250629152011.png]]
+![](images/llm-inference/knowledge-distillation.png)
 
 
 # 推理优化
@@ -133,7 +133,7 @@ This takes advantage of the fact that the overall text generation process for an
 
  a draft model temporarily predicts multiple future steps that are verified or rejected in parallel
 
-![[Pasted image 20250629153344.png]]
+![](images/llm-inference/speculative-inference.png)
 
 draft model是串行的，但是 verify model可以并行，通常用一个便宜的作为draft，用大的作为verify
 
